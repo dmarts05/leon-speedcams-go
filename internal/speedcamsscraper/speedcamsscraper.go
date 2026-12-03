@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"time"
 
@@ -71,12 +72,13 @@ func (ss SpeedcamsScraper) getLatestSpeedcamsLink() (string, error) {
 
 // Gets the speedcams data rows from the given body
 // Returns an error if the rows are not found
-func (ss SpeedcamsScraper) getSpeedcamsRowsFromBody(body io.Reader) ([]SpeedcamsRow, error) {
+func (ss SpeedcamsScraper) getSpeedcamsRowsFromBody(body io.Reader, articleURL *url.URL) ([]SpeedcamsRow, error) {
 	doc, err := goquery.NewDocumentFromReader(body)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get speedcams rows from website body: %w", err)
 	}
 
+	doc.Url = articleURL
 	rows, err := parseSpeedcamsRows(doc)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get speedcams rows from website body: %w", err)
@@ -88,7 +90,11 @@ func (ss SpeedcamsScraper) getSpeedcamsRowsFromBody(body io.Reader) ([]Speedcams
 // Gets the speedcams data rows from the given link
 // Returns an error if the request fails or if the rows are not found
 func (ss SpeedcamsScraper) getSpeedcamsRowsFromLink(link string) ([]SpeedcamsRow, error) {
-	res, err := ss.Client.Get(link)
+	request, err := http.NewRequest(http.MethodGet, link, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to get speedcams rows from link: %w", err)
+	}
+	res, err := ss.Client.Do(request)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get speedcams rows from link: %w", err)
 	}
@@ -98,7 +104,11 @@ func (ss SpeedcamsScraper) getSpeedcamsRowsFromLink(link string) ([]SpeedcamsRow
 		return nil, fmt.Errorf("failed to get speedcams rows from link: request failed with status code: %d", res.StatusCode)
 	}
 
-	rows, err := ss.getSpeedcamsRowsFromBody(res.Body)
+	articleURL := request.URL
+	if res.Request != nil {
+		articleURL = res.Request.URL
+	}
+	rows, err := ss.getSpeedcamsRowsFromBody(res.Body, articleURL)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get speedcams rows from link: %w", err)
 	}

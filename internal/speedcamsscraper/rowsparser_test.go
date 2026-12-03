@@ -2,6 +2,8 @@ package speedcamsscraper
 
 import (
 	"errors"
+	"net/url"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -19,7 +21,7 @@ func TestGetSpeedcamsRowsFromBody_TableFormat(t *testing.T) {
 			</tbody></table>
 		</div>`)
 
-	rows, err := (SpeedcamsScraper{}).getSpeedcamsRowsFromBody(body)
+	rows, err := (SpeedcamsScraper{}).getSpeedcamsRowsFromBody(body, nil)
 	if err != nil {
 		t.Fatalf("getSpeedcamsRowsFromBody() error = %v", err)
 	}
@@ -54,7 +56,7 @@ func TestGetSpeedcamsRowsFromBody_ProseFormat(t *testing.T) {
 			<p><strong>Mañana:</strong> Santo Tirso (<strong>30 km/h</strong>).</p>
 		</div>`)
 
-	rows, err := (SpeedcamsScraper{}).getSpeedcamsRowsFromBody(body)
+	rows, err := (SpeedcamsScraper{}).getSpeedcamsRowsFromBody(body, nil)
 	if err != nil {
 		t.Fatalf("getSpeedcamsRowsFromBody() error = %v", err)
 	}
@@ -209,4 +211,61 @@ func documentFromHTML(t *testing.T, value string) *goquery.Document {
 		t.Fatalf("NewDocumentFromReader() error = %v", err)
 	}
 	return doc
+}
+
+func TestDecember2026Table(t *testing.T) {
+	html, err := os.ReadFile("testdata/december-2026.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	articleURL := &url.URL{
+		Scheme: "https",
+		Host:   "ahoraleon.com",
+		Path:   "/radares-leon-diciembre-26/",
+	}
+	const merged = "San Ignacio de Loyola Avda. Magdalena"
+	want := []Speedcam{
+		{Street: "San Ignacio de Loyola", SpeedLimit: 30},
+		{Street: "Avda. Magdalena", SpeedLimit: 30},
+		{Street: "José Aguado", SpeedLimit: 30},
+		{Street: "Papalaguinda", SpeedLimit: 30},
+		{Street: "Prado Prior", SpeedLimit: 30},
+	}
+	for _, tc := range []struct {
+		name      string
+		body      string
+		url       *url.URL
+		wantError string
+	}{
+		{name: "published table", body: string(html), url: articleURL},
+		{name: "corrected table", body: strings.Replace(string(html), merged, "San Ignacio de Loyola<br>Avda. Magdalena", 1), url: articleURL},
+		{name: "different article", body: string(html), wantError: "4 streets and 5 speed limits"},
+		{name: "unrelated mismatch", body: strings.Replace(string(html), merged, "Unrecognized street", 1), url: articleURL, wantError: "4 streets and 5 speed limits"},
+		{name: "partial spacer row", body: strings.Replace(string(html), "<td></td>", "<td>Unexpected content</td>", 1), url: articleURL, wantError: "day is empty"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rows, err := (SpeedcamsScraper{}).getSpeedcamsRowsFromBody(strings.NewReader(tc.body), tc.url)
+			if tc.wantError != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantError) {
+					t.Fatalf("got error %v, want %q", err, tc.wantError)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(rows) != 62 {
+				t.Fatalf("got %d rows, want 62", len(rows))
+			}
+			for i := 0; i < len(rows); i += 2 {
+				day := i/2 + 1
+				if rows[i].Day != day || rows[i].Shift != Morning || rows[i+1].Day != day || rows[i+1].Shift != Afternoon {
+					t.Fatalf("expected morning and afternoon rows for day %d", day)
+				}
+			}
+			if got := rows[35].Speedcams; !reflect.DeepEqual(got, want) {
+				t.Fatalf("December 18 afternoon = %#v, want %#v", got, want)
+			}
+		})
+	}
 }

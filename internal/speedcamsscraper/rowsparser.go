@@ -56,7 +56,9 @@ func (tableRowsParser) Parse(doc *goquery.Document) ([]SpeedcamsRow, error) {
 	var parseErr error
 	table.Find("tr").EachWithBreak(func(index int, selection *goquery.Selection) bool {
 		cells := selection.Find("td")
-		if cells.Length() == 0 {
+		if cells.FilterFunction(func(_ int, cell *goquery.Selection) bool {
+			return normalizeText(cell.Text()) != ""
+		}).Length() == 0 {
 			return true
 		}
 		if cells.Length() < 4 {
@@ -86,6 +88,11 @@ func (tableRowsParser) Parse(doc *goquery.Document) ([]SpeedcamsRow, error) {
 		if len(streets) == 0 {
 			parseErr = fmt.Errorf("table row %d has no streets", index+1)
 			return false
+		}
+		if doc.Url != nil && doc.Url.Hostname() == "ahoraleon.com" &&
+			doc.Url.Path == "/radares-leon-diciembre-26/" && day == 18 && shift == Afternoon &&
+			len(streets) == 4 && len(limits) == 5 && streets[0] == "San Ignacio de Loyola Avda. Magdalena" {
+			streets = append([]string{"San Ignacio de Loyola", "Avda. Magdalena"}, streets[1:]...)
 		}
 		if len(streets) != len(limits) {
 			parseErr = fmt.Errorf("table row %d has %d streets and %d speed limits", index+1, len(streets), len(limits))
